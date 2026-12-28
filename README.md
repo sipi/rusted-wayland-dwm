@@ -94,13 +94,16 @@ crates/rwdwm        compositeur Smithay : protocoles, entrées, rendu, backends 
 
 Le noyau est la seule source de vérité ; le compositeur traduit les événements en appels au noyau, puis applique le modèle obtenu. Aucun bloc `unsafe` dans les deux crates.
 
-Documentation de conception :
+Documentation de conception — index :
 
 1. [Spécifications fonctionnelles](docs/01-specifications-fonctionnelles.md)
 2. [Recherche documentaire](docs/02-recherche-documentaire.md)
 3. [Contraintes techniques](docs/03-contraintes-techniques.md)
 4. [Architecture et spécifications techniques](docs/04-architecture-specifications-techniques.md)
 5. [Planification](docs/05-planification.md)
+
+Le [index de la documentation](docs/README.md) propose une lecture dirigée ; le
+[journal des modifications](CHANGELOG.md) retrace l'évolution du projet.
 
 ### Recette sur une vraie machine
 
