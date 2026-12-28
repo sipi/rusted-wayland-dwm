@@ -347,6 +347,49 @@ fn view_switches_and_remembers_previous_tagset() {
 }
 
 #[test]
+fn single_tagset_disables_previous_and_keeps_one_slot() {
+    let mut wm = Wm::new(Config { single_tagset: true, ..Config::default() });
+    wm.add_monitor("TEST-1", SCREEN);
+    let a = add(&mut wm, "a");
+
+    // View(0) — le « précédent » — ne fait rien en mode single tagset.
+    act(&mut wm, Action::View(0));
+    assert_eq!(mon(&wm).current_tagset(), 1);
+
+    // Un View normale écrit dans le seul tagset, sans toucher au « précédent ».
+    act(&mut wm, Action::View(1 << 1));
+    assert_eq!(mon(&wm).current_tagset(), 1 << 1);
+    assert!(!wm.is_visible(a));
+
+    // View(0) reste un no-op : on reste sur le tagset courant.
+    act(&mut wm, Action::View(0));
+    assert_eq!(mon(&wm).current_tagset(), 1 << 1);
+
+    // Revenir au tagset courant ne fait rien.
+    act(&mut wm, Action::View(1 << 1));
+    assert_eq!(mon(&wm).current_tagset(), 1 << 1);
+}
+
+#[test]
+fn single_tagset_toggleview_writes_into_the_only_slot() {
+    let mut wm = Wm::new(Config { single_tagset: true, ..Config::default() });
+    wm.add_monitor("TEST-1", SCREEN);
+    let a = add(&mut wm, "a");
+    act(&mut wm, Action::View(1 << 1));
+    let b = add(&mut wm, "b");
+
+    // ToggleView accumule dans le seul tagset, sans bascule de slot.
+    act(&mut wm, Action::ToggleView(1));
+    assert_eq!(mon(&wm).current_tagset(), 0b11);
+    assert!(wm.is_visible(a) && wm.is_visible(b));
+    act(&mut wm, Action::ToggleView(1 << 1));
+    assert_eq!(mon(&wm).current_tagset(), 0b01);
+    // Le dernier tag ne peut pas être retiré.
+    act(&mut wm, Action::ToggleView(1));
+    assert_eq!(mon(&wm).current_tagset(), 0b01);
+}
+
+#[test]
 fn view_all_shows_everything() {
     let mut wm = wm();
     let a = add(&mut wm, "a");
