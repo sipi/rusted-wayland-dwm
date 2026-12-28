@@ -141,8 +141,9 @@ pub fn config() -> Config {
         rules,
         mfact: 0.55,           // part de la zone maître [0.05..0.95]
         nmaster: 1,            // nombre de clients en zone maître
-        lock_fullscreen: true, // interdit de changer de focus en plein écran
-        sloppy_focus: true,    // le focus suit la souris
+        lock_fullscreen: true,  // interdit de changer de focus en plein écran
+        sloppy_focus: true,     // le focus suit la souris
+        single_tagset: false,   // un seul tagset : View(0) (précédent) ne fait rien
         layouts,
         monitor_rules,
         keys,

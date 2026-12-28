@@ -775,10 +775,19 @@ impl Wm {
                 if tags == self.monitors[mi].current_tagset() {
                     return Vec::new();
                 }
-                self.monitors[mi].seltags ^= 1;
-                if tags != 0 {
-                    let s = self.monitors[mi].seltags;
-                    self.monitors[mi].tagset[s] = tags;
+                if self.config.single_tagset {
+                    // Un seul tagset : `View(0)` (le « précédent ») ne fait
+                    // rien, et tout s'écrit dans le tagset courant.
+                    if tags == 0 {
+                        return Vec::new();
+                    }
+                    self.monitors[mi].tagset[0] = tags;
+                } else {
+                    self.monitors[mi].seltags ^= 1;
+                    if tags != 0 {
+                        let s = self.monitors[mi].seltags;
+                        self.monitors[mi].tagset[s] = tags;
+                    }
                 }
                 self.focus(None);
                 self.arrange(mi);
@@ -786,7 +795,7 @@ impl Wm {
             Action::ToggleView(tags) => {
                 let new = self.monitors[mi].current_tagset() ^ (tags & mask);
                 if new != 0 {
-                    let s = self.monitors[mi].seltags;
+                    let s = if self.config.single_tagset { 0 } else { self.monitors[mi].seltags };
                     self.monitors[mi].tagset[s] = new;
                     self.focus(None);
                     self.arrange(mi);

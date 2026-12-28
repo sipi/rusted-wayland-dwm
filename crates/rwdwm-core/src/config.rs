@@ -249,6 +249,10 @@ pub struct Config {
     pub lock_fullscreen: bool,
     /// Le focus suit la souris.
     pub sloppy_focus: bool,
+    /// Un seul tagset par moniteur (pas de bascule courant/précédent) :
+    /// `View(0)` — le tagset précédent — ne fait rien, et les opérations
+    /// écrivent toujours dans le tagset courant.
+    pub single_tagset: bool,
     /// Dispositions ; la première est celle par défaut, la deuxième la
     /// « précédente » initiale.
     pub layouts: Vec<Layout>,
@@ -297,6 +301,7 @@ impl Default for Config {
             nmaster: 1,
             lock_fullscreen: true,
             sloppy_focus: true,
+            single_tagset: false,
             layouts: vec![
                 Layout { symbol: "[]=", kind: LayoutKind::Tile },
                 Layout { symbol: "><>", kind: LayoutKind::Floating },
