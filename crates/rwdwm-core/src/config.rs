@@ -170,6 +170,8 @@ pub enum Click {
     ClientWin,
     /// Le fond.
     RootWin,
+    /// Un widget de la barre avancée (power, config, tool…).
+    Widget,
 }
 
 /// Bouton gauche (`BTN_LEFT`).

@@ -423,6 +423,7 @@ impl State {
                     Some(BarClick::LayoutSymbol) => (Click::LtSymbol, 0),
                     Some(BarClick::Status) => (Click::StatusText, 0),
                     Some(BarClick::Title) | None => (Click::WinTitle, 0),
+                    Some(BarClick::Widget(i)) => (Click::Widget, 1 << i),
                 }
             }
             Hit::Client { id, .. } => {
