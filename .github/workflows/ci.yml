@@ -34,11 +34,14 @@ jobs:
 
       - name: Dépendances système
         # build-essential + pkg-config : outils de compilation.
-        # xkbcommon, pixman, udev, input, seat, gbm : backends udev/headless
-        # (voir README).
-        # wayland, egl, gl, x11 : backend winit et rendu GL (le README n'a
-        # pas encore confirmé la liste minimale par une compilation réelle).
-        # libgl1-mesa-dev (et non libgl-dev, transitoire absent sur Noble).
+        # Les six bibliothèques du README (xkbcommon, pixman, udev, input,
+        # seat, gbm) couvrent les backends udev et headless.
+        # libwayland-dev / libwayland-egl-dev : backend winit, nécessaires en
+        # phase de compilation (wayland-client / wayland-egl sont liés).
+        # Les librairies GL/EGL et X11 sont chargées dynamiquement à
+        # l'exécution par Smithay : leurs paquets de développement ne sont
+        # pas nécessaires pour la compilation, et un nom invalide y faisait
+        # échouer apt (exit 100).
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
@@ -47,9 +50,7 @@ jobs:
             build-essential pkg-config \
             libxkbcommon-dev libpixman-1-dev \
             libudev-dev libinput-dev libseat-dev libgbm-dev \
-            libwayland-dev libwayland-egl-dev \
-            libegl-dev libgles2-mesa-dev libgl1-mesa-dev \
-            libx11-dev libxcb-dev libxcursor-dev libxi-dev libxkbcommon-x11-dev
+            libwayland-dev libwayland-egl-dev
 
       - name: Toolchain Rust
         uses: dtolnay/rust-toolchain@stable
