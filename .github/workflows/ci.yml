@@ -69,7 +69,13 @@ jobs:
           workspaces: .
 
       - name: Vérification du formatage
-        run: cargo fmt --all -- --check
+        run: |
+          if ! cargo fmt --all -- --check > /tmp/fmt.log 2>&1; then
+            echo "##[error] cargo fmt --check a échoué : le code n'est pas formaté selon rustfmt.toml."
+            echo "##[error] --- diff rustfmt ---"
+            sed 's/^/##[error] /' /tmp/fmt.log
+            exit 1
+          fi
 
       - name: Clippy (tous les cibles et features)
         run: cargo clippy --workspace --all-targets --all-features
