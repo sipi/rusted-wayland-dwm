@@ -101,7 +101,13 @@ jobs:
           fi
 
       - name: Tests du compositeur (headless + clients Wayland)
-        run: cargo test -p rwdwm --no-default-features --features headless
+        run: |
+          if ! cargo test -p rwdwm --no-default-features --features headless > /tmp/test2.log 2>&1; then
+            echo "##[error] cargo test -p rwdwm (headless) a échoué."
+            echo "##[error] --- échecs des tests ---"
+            grep -nE "FAILED|panicked|assertion|---- |^failures:|^test .* FAILED|error\[" /tmp/test2.log | tail -40 | sed 's/^/##[error] /'
+            exit 1
+          fi
 
       - name: Vérification de tous les backends
         run: cargo check --workspace --all-features
