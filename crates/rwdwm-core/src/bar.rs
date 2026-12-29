@@ -4,11 +4,19 @@
 //! de dwm. Le découpage en zones ([`segments`]) est partagé par le dessin
 //! ([`draw`]) et le test de clic ([`click_at`]).
 //!
+//! La barre avancée ajoute des **widgets** (battement, horloge, CPU, RAM,
+//! systray, power, config…) dont les types sont dans le sous-module
+//! [`widgets`]. Ces widgets sont déclaratifs : le noyau stocke leur état,
+//! le compositeur fournit les valeurs, [`draw`] rend l'image.
+//!
 //! Toutes les coordonnées sont en pixels logiques, relatives au coin supérieur
 //! gauche de la barre.
 
+pub mod widgets;
+
 use crate::config::{Colors, Scheme};
 use crate::font::{self, FONT_H, FONT_W};
+use widgets::{Widget, WidgetKind, WidgetValue, SYSTRAY_ICON_W};
 
 /// Hauteur de la barre : hauteur de police + 2 (`bh` de dwm).
 pub const BAR_HEIGHT: i32 = FONT_H + 2;
@@ -18,6 +26,10 @@ pub const LRPAD: i32 = FONT_H;
 pub const BOX_OFFSET: i32 = FONT_H / 9;
 /// Côté de l'indicateur d'occupation (`boxw` de dwm).
 pub const BOX_SIZE: i32 = FONT_H / 6 + 2;
+/// Hauteur de la barre de progression des widgets (batterie, CPU, RAM).
+pub const PROGRESS_H: i32 = BOX_SIZE;
+/// Largeur de la barre de progression (marge gauche du widget de pourcentage).
+pub const PROGRESS_PAD: i32 = FONT_H;
 
 /// État d'un tag dans la barre.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +64,8 @@ pub struct BarView {
     pub is_selected_monitor: bool,
     /// Texte de statut (moniteur sélectionné uniquement).
     pub status: Option<String>,
+    /// Widgets de la barre avancée, dans l'ordre, à droite du statut.
+    pub widgets: Vec<Widget>,
 }
 
 /// Nature d'une zone de la barre.
@@ -65,6 +79,8 @@ pub enum SegmentKind {
     Title,
     /// Le texte de statut.
     Status,
+    /// Le widget d'indice donné.
+    Widget(usize),
 }
 
 /// Zone horizontale de la barre.
@@ -89,6 +105,46 @@ pub enum BarClick {
     Title,
     /// Le texte de statut.
     Status,
+    /// Le widget d'indice donné.
+    Widget(usize),
+}
+
+/// Largeur d'un widget, en pixels logiques.
+///
+/// Les widgets textuels prennent la place de leur texte ; le systray prend
+/// une place fixe par icône. Les widgets de pourcentage (batterie, CPU, RAM)
+/// réservent en plus une barre de progression de largeur [`PROGRESS_PAD`].
+/// La largeur correspond au rendu de [`draw`] : ni trou, ni débordement.
+pub fn widget_width(widget: &Widget) -> i32 {
+    match &widget.value {
+        WidgetValue::Systray(n) => (*n as i32).max(0) * SYSTRAY_ICON_W,
+        WidgetValue::Battery { .. } | WidgetValue::CpuUsage(_) | WidgetValue::RamUsage(_) => {
+            textw(&widget_text(widget)) + PROGRESS_PAD
+        }
+        _ => textw(&widget_text(widget)),
+    }
+}
+
+/// Largeur totale de la zone des widgets.
+pub fn widgets_width(widgets: &[Widget]) -> i32 {
+    widgets.iter().map(widget_width).sum()
+}
+
+/// Texte affiché d'un widget (pour le dessin et les tests).
+pub fn widget_text(widget: &Widget) -> String {
+    match &widget.value {
+        WidgetValue::Battery { percent, charging } => {
+            let mark = if *charging { '+' } else { ' ' };
+            format!("{percent:3}{mark}")
+        }
+        WidgetValue::Time(s) => s.clone(),
+        WidgetValue::CpuUsage(p) => format!("{p:3}%"),
+        WidgetValue::RamUsage(p) => format!("{p:3}%"),
+        WidgetValue::Systray(_) => String::new(),
+        WidgetValue::Power => "PWR".into(),
+        WidgetValue::Config => "CFG".into(),
+        WidgetValue::Tool(s) => s.clone(),
+    }
 }
 
 /// Largeur d'un texte avec ses marges (`TEXTW` de dwm).
@@ -103,10 +159,11 @@ fn status_width(view: &BarView) -> i32 {
 
 /// Découpe une barre de largeur `width` en zones, de gauche à droite.
 ///
-/// La zone de titre n'existe que s'il reste plus de [`BAR_HEIGHT`] pixels,
-/// comme dans dwm.
+/// L'ordre est : tags, symbole de disposition, titre, statut, widgets. Les
+/// widgets (barre avancée) sont prioritaires à droite : si la barre est
+/// trop étroite, c'est le titre qui disparaît d'abord, comme dans dwm.
 pub fn segments(view: &BarView, width: i32) -> Vec<Segment> {
-    let mut out = Vec::with_capacity(view.tags.len() + 3);
+    let mut out = Vec::with_capacity(view.tags.len() + 3 + view.widgets.len());
     let mut x = 0;
     for (i, tag) in view.tags.iter().enumerate() {
         let w = textw(&tag.label);
@@ -116,13 +173,22 @@ pub fn segments(view: &BarView, width: i32) -> Vec<Segment> {
     let w = textw(&view.layout_symbol);
     out.push(Segment { kind: SegmentKind::LayoutSymbol, x, w });
     x += w;
-    let tw = status_width(view).min((width - x).max(0));
-    let title_w = width - tw - x;
+    // Widgets à droite : largeur totale fixe, prioritaire sur le titre.
+    let widgets_w = widgets_width(&view.widgets).min((width - x).max(0));
+    let tw = status_width(view).min((width - x - widgets_w).max(0));
+    let title_w = width - tw - widgets_w - x;
     if title_w > BAR_HEIGHT {
         out.push(Segment { kind: SegmentKind::Title, x, w: title_w });
     }
     if tw > 0 {
-        out.push(Segment { kind: SegmentKind::Status, x: width - tw, w: tw });
+        out.push(Segment { kind: SegmentKind::Status, x: width - widgets_w - tw, w: tw });
+    }
+    // Les widgets sont les zones les plus à droite.
+    let mut wx = width - widgets_w;
+    for (i, widget) in view.widgets.iter().enumerate() {
+        let w = widget_width(widget);
+        out.push(Segment { kind: SegmentKind::Widget(i), x: wx, w });
+        wx += w;
     }
     out
 }
@@ -138,10 +204,25 @@ pub fn click_at(view: &BarView, width: i32, x: i32) -> BarClick {
     }
     if x < end + textw(&view.layout_symbol) {
         BarClick::LayoutSymbol
-    } else if view.status.is_some() && x >= width - status_width(view) {
-        BarClick::Status
     } else {
-        BarClick::Title
+        // Les widgets sont les zones les plus à droite.
+        let widgets_w = widgets_width(&view.widgets).min((width - end - textw(&view.layout_symbol)).max(0));
+        let widget_x = width - widgets_w;
+        if widgets_w > 0 && x >= widget_x {
+            let mut wx = widget_x;
+            for (i, widget) in view.widgets.iter().enumerate() {
+                let w = widget_width(widget);
+                if x >= wx && x < wx + w {
+                    return BarClick::Widget(i);
+                }
+                wx += w;
+            }
+        }
+        if view.status.is_some() && x >= width - widgets_w - status_width(view) {
+            BarClick::Status
+        } else {
+            BarClick::Title
+        }
     }
 }
 
@@ -195,6 +276,27 @@ impl Canvas {
         } else {
             self.outline(x + BOX_OFFSET, BOX_OFFSET, BOX_SIZE, BOX_SIZE, color);
         }
+    }
+
+    /// Barre de progression horizontale : fond, puis portion de `fraction`
+    /// (coercée entre 0 et 1) en couleur `fg`.
+    ///
+    /// Utilisée par les widgets de pourcentage (batterie, CPU, RAM). La barre
+    /// est dessinée sur une bande verticale centrée de hauteur [`PROGRESS_H`].
+    fn progress_bar(&mut self, x: i32, y: i32, w: i32, fraction: f64, fg: u32, bg: u32) {
+        let frac = fraction.clamp(0.0, 1.0);
+        self.rect(x, y, w.max(0), PROGRESS_H, bg);
+        let filled = (w as f64 * frac).round() as i32;
+        if filled > 0 {
+            self.rect(x, y, filled, PROGRESS_H, fg);
+        }
+    }
+
+    /// Pictogramme générique du systray : un carré creux centré, d'un côté
+    /// donné (icône de la couche de barre en v0.1).
+    fn box_icon(&mut self, x: i32, y: i32, size: i32, fg: u32, bg: u32) {
+        self.rect(x, y, size, size, bg);
+        self.outline(x, y, size, size, fg);
     }
 
     fn glyph(&mut self, x: i32, y: i32, c: char, color: u32) {
@@ -276,6 +378,37 @@ pub fn draw(view: &BarView, width: i32, scale: i32, colors: &Colors) -> BarPixma
                 }
                 None => cv.rect(seg.x, 0, seg.w, BAR_HEIGHT, norm.bg.argb()),
             },
+            SegmentKind::Widget(i) => {
+                let widget = &view.widgets[i];
+                // Les widgets interactifs (power, config, tool) s'affichent
+                // sur le schéma de sélection ; les autres sur le schéma normal.
+                let (fg, bg) = if widget.is_clickable() { fg_bg(sel, false) } else { fg_bg(norm, false) };
+                match &widget.value {
+                    // Widgets de pourcentage : barre de progression à gauche,
+                    // texte à droite.
+                    WidgetValue::Battery { percent, .. }
+                    | WidgetValue::CpuUsage(percent)
+                    | WidgetValue::RamUsage(percent) => {
+                        let tw = textw(&widget_text(widget));
+                        let bar_w = (seg.w - tw).max(0);
+                        let frac = (*percent as f64) / 100.0;
+                        let y = (BAR_HEIGHT - PROGRESS_H) / 2;
+                        cv.progress_bar(seg.x, y, bar_w, frac, fg, bg);
+                        cv.text(seg.x + bar_w, seg.w - bar_w, 0, &widget_text(widget), fg, bg);
+                    }
+                    // Systray : une série de pictogrammes.
+                    WidgetValue::Systray(n) => {
+                        let size = BOX_SIZE;
+                        let y = (BAR_HEIGHT - size) / 2;
+                        for k in 0..*n {
+                            let ix = seg.x + k as i32 * SYSTRAY_ICON_W + (SYSTRAY_ICON_W - size) / 2;
+                            cv.box_icon(ix, y, size, fg, bg);
+                        }
+                    }
+                    // Widgets textuels simples.
+                    _ => cv.text(seg.x, seg.w, 0, &widget_text(widget), fg, bg),
+                }
+            }
         }
     }
 
@@ -321,6 +454,7 @@ mod tests {
             title_fixed: false,
             is_selected_monitor: true,
             status: Some("rwdwm-0.1.0".into()),
+            widgets: Vec::new(),
         }
     }
 
@@ -516,5 +650,167 @@ mod tests {
             let p = draw(&view(), w, 1, &colors);
             assert_eq!(p.width, w.max(1));
         }
+    }
+
+    // --------------------------------------------------------------- widgets
+
+    fn widget(kind: WidgetKind, value: WidgetValue) -> Widget {
+        Widget::new(kind, value)
+    }
+
+    #[test]
+    fn widget_widths() {
+        assert_eq!(widget_width(&widget(WidgetKind::Time, WidgetValue::Time("12:00".into()))), textw("12:00"));
+        // Les widgets de pourcentage réservent une barre de progression.
+        assert_eq!(widget_width(&widget(WidgetKind::CpuUsage, WidgetValue::CpuUsage(42))), textw(" 42%") + PROGRESS_PAD);
+        assert_eq!(widget_width(&widget(WidgetKind::RamUsage, WidgetValue::RamUsage(7))), textw("  7%") + PROGRESS_PAD);
+        assert_eq!(widget_width(&widget(WidgetKind::Battery, WidgetValue::Battery { percent: 80, charging: false })), textw(" 80 ") + PROGRESS_PAD);
+        assert_eq!(widget_width(&widget(WidgetKind::Power, WidgetValue::Power)), textw("PWR"));
+        assert_eq!(widget_width(&widget(WidgetKind::Config, WidgetValue::Config)), textw("CFG"));
+        // Systray : une largeur fixe par icône.
+        assert_eq!(widget_width(&widget(WidgetKind::Systray, WidgetValue::Systray(3))), 3 * SYSTRAY_ICON_W);
+        assert_eq!(widget_width(&widget(WidgetKind::Systray, WidgetValue::Systray(0))), 0);
+    }
+
+    #[test]
+    fn widget_texts() {
+        assert_eq!(widget_text(&widget(WidgetKind::Battery, WidgetValue::Battery { percent: 80, charging: false })), " 80 ");
+        assert_eq!(widget_text(&widget(WidgetKind::Battery, WidgetValue::Battery { percent: 80, charging: true })), " 80+");
+        assert_eq!(widget_text(&widget(WidgetKind::Time, WidgetValue::Time("12:00".into()))), "12:00");
+        assert_eq!(widget_text(&widget(WidgetKind::CpuUsage, WidgetValue::CpuUsage(42))), " 42%");
+        assert_eq!(widget_text(&widget(WidgetKind::Power, WidgetValue::Power)), "PWR");
+    }
+
+    #[test]
+    fn widgets_sit_to_the_right_of_the_status() {
+        let mut v = view();
+        v.widgets = vec![
+            widget(WidgetKind::Time, WidgetValue::Time("12:00".into())),
+            widget(WidgetKind::Power, WidgetValue::Power),
+        ];
+        let segs = segments(&v, 1280);
+        let widget_segs: Vec<_> = segs.iter().filter(|s| matches!(s.kind, SegmentKind::Widget(_))).collect();
+        assert_eq!(widget_segs.len(), 2);
+        // Les widgets sont les zones les plus à droite.
+        assert_eq!(widget_segs[0].x + widget_segs[0].w + widget_segs[1].w, 1280);
+        // Le statut est juste à gauche des widgets.
+        let status = segs.iter().find(|s| s.kind == SegmentKind::Status).unwrap();
+        assert_eq!(status.x + status.w, widget_segs[0].x);
+    }
+
+    #[test]
+    fn click_on_widgets() {
+        let mut v = view();
+        v.widgets = vec![
+            widget(WidgetKind::Time, WidgetValue::Time("12:00".into())),
+            widget(WidgetKind::Power, WidgetValue::Power),
+        ];
+        let w0 = widget_width(&v.widgets[0]);
+        assert_eq!(click_at(&v, 1280, 1280 - widgets_width(&v.widgets)), BarClick::Widget(0));
+        assert_eq!(click_at(&v, 1280, 1280 - w0 - 1), BarClick::Widget(0));
+        assert_eq!(click_at(&v, 1280, 1280 - w0), BarClick::Widget(1));
+        assert_eq!(click_at(&v, 1280, 1280 - 1), BarClick::Widget(1));
+        // À gauche des widgets : le statut.
+        assert_eq!(click_at(&v, 1280, 1280 - widgets_width(&v.widgets) - 1), BarClick::Status);
+    }
+
+    #[test]
+    fn widgets_do_not_panic_when_wide() {
+        let colors = Config::default().colors;
+        let mut v = view();
+        v.widgets = vec![
+            widget(WidgetKind::Time, WidgetValue::Time("12:00".into())),
+            widget(WidgetKind::CpuUsage, WidgetValue::CpuUsage(100)),
+            widget(WidgetKind::RamUsage, WidgetValue::RamUsage(50)),
+        ];
+        let p = draw(&v, 400, 1, &colors);
+        assert_eq!(p.width, 400);
+    }
+
+    // --------------------------------------------- rendu des widgets (8.2)
+
+    fn widget_segment(v: &BarView, width: i32) -> Segment {
+        segments(v, width)
+            .into_iter()
+            .find(|s| matches!(s.kind, SegmentKind::Widget(_)))
+            .expect("un widget est présent")
+    }
+
+    #[test]
+    fn cpu_progress_bar_fills_by_value() {
+        let colors = Config::default().colors;
+        let mut v = view();
+        v.widgets = vec![widget(WidgetKind::CpuUsage, WidgetValue::CpuUsage(100))];
+        let seg = widget_segment(&v, 1280);
+        let y = (BAR_HEIGHT - PROGRESS_H) / 2;
+        // Barre pleine à 100 % : toute la largeur de la barre est en fg.
+        let p = draw(&v, 1280, 1, &colors);
+        assert_eq!(p.pixel(seg.x, y + 1), NORM_FG);
+        assert_eq!(p.pixel(seg.x + PROGRESS_PAD - 1, y + 1), NORM_FG);
+        // Le texte est dessiné à droite de la barre.
+        assert!(count(&p, seg.x + PROGRESS_PAD, seg.x + seg.w, NORM_FG) > 0);
+        // Barre vide à 0 %.
+        v.widgets = vec![widget(WidgetKind::CpuUsage, WidgetValue::CpuUsage(0))];
+        let p = draw(&v, 1280, 1, &colors);
+        assert_eq!(p.pixel(seg.x, y + 1), NORM_BG);
+        assert_eq!(p.pixel(seg.x + PROGRESS_PAD - 1, y + 1), NORM_BG);
+    }
+
+    #[test]
+    fn battery_draws_bar_and_percent() {
+        let colors = Config::default().colors;
+        let mut v = view();
+        v.widgets = vec![widget(WidgetKind::Battery, WidgetValue::Battery { percent: 50, charging: true })];
+        let seg = widget_segment(&v, 1280);
+        let y = (BAR_HEIGHT - PROGRESS_H) / 2;
+        let bar_w = seg.w - textw(&widget_text(&v.widgets[0]));
+        let p = draw(&v, 1280, 1, &colors);
+        // Barre à 50 % : la moitié gauche est pleine, la droite éteinte.
+        assert_eq!(p.pixel(seg.x, y + 1), NORM_FG);
+        assert_eq!(p.pixel(seg.x + bar_w - 1, y + 1), NORM_BG);
+        // Texte «  50+ » à droite de la barre.
+        assert!(count(&p, seg.x + bar_w, seg.x + seg.w, NORM_FG) > 0);
+    }
+
+    #[test]
+    fn systray_draws_one_icon_per_entry() {
+        let colors = Config::default().colors;
+        let mut v = view();
+        v.widgets = vec![widget(WidgetKind::Systray, WidgetValue::Systray(3))];
+        let seg = widget_segment(&v, 1280);
+        let size = BOX_SIZE;
+        let y = (BAR_HEIGHT - size) / 2;
+        let p = draw(&v, 1280, 1, &colors);
+        for k in 0..3 {
+            let ix = seg.x + k as i32 * SYSTRAY_ICON_W + (SYSTRAY_ICON_W - size) / 2;
+            // Carré creux : contour allumé, intérieur éteint.
+            assert_eq!(p.pixel(ix, y), NORM_FG);
+            assert_eq!(p.pixel(ix + size - 1, y + size - 1), NORM_FG);
+            assert_eq!(p.pixel(ix + 1, y + 1), NORM_BG);
+        }
+    }
+
+    #[test]
+    fn clickable_widget_uses_sel_scheme() {
+        let colors = Config::default().colors;
+        let mut v = view();
+        v.widgets = vec![widget(WidgetKind::Power, WidgetValue::Power)];
+        let seg = widget_segment(&v, 1280);
+        let p = draw(&v, 1280, 1, &colors);
+        // Fond et texte sur le schéma de sélection.
+        assert_eq!(p.pixel(seg.x, 0), SEL_BG);
+        assert!(count(&p, seg.x, seg.x + seg.w, SEL_FG) > 0);
+    }
+
+    #[test]
+    fn time_widget_draws_text() {
+        let colors = Config::default().colors;
+        let mut v = view();
+        v.widgets = vec![widget(WidgetKind::Time, WidgetValue::Time("12:00".into()))];
+        let seg = widget_segment(&v, 1280);
+        let p = draw(&v, 1280, 1, &colors);
+        // Texte sur le schéma normal.
+        assert_eq!(p.pixel(seg.x, 0), NORM_BG);
+        assert!(count(&p, seg.x, seg.x + seg.w, NORM_FG) > 0);
     }
 }

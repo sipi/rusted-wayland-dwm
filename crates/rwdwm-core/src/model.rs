@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 
 use crate::action::{Action, Effect};
+use crate::bar::widgets::Widget;
 use crate::bar::{BarView, TagView, BAR_HEIGHT};
 use crate::config::{Config, LayoutKind};
 use crate::geometry::Rect;
@@ -153,6 +154,8 @@ pub struct Wm {
     selmon: usize,
     clients: HashMap<ClientId, Client>,
     status: String,
+    /// Widgets de la barre avancée, dans l'ordre, pour tous les moniteurs.
+    widgets: Vec<Widget>,
     next_client: ClientId,
     next_monitor: MonitorId,
 }
@@ -166,6 +169,7 @@ impl Wm {
             selmon: 0,
             clients: HashMap::new(),
             status: concat!("rwdwm-", env!("CARGO_PKG_VERSION")).to_string(),
+            widgets: Vec::new(),
             next_client: 1,
             next_monitor: 1,
         }
@@ -306,6 +310,7 @@ impl Wm {
             title_fixed: sel.is_some_and(|c| c.is_fixed),
             is_selected_monitor: is_selmon,
             status: is_selmon.then(|| self.status.clone()),
+            widgets: self.widgets.clone(),
         })
     }
 
@@ -529,6 +534,19 @@ impl Wm {
     /// Met à jour le texte de statut.
     pub fn set_status(&mut self, status: &str) {
         self.status = status.to_string();
+    }
+
+    /// Widgets de la barre avancée, dans l'ordre.
+    pub fn widgets(&self) -> &[Widget] {
+        &self.widgets
+    }
+
+    /// Remplace les widgets de la barre avancée.
+    ///
+    /// Le compositeur appelle cette méthode avec les widgets et leurs valeurs
+    /// courantes ; la barre est redessinée au prochain `sync`.
+    pub fn set_widgets(&mut self, widgets: Vec<Widget>) {
+        self.widgets = widgets;
     }
 
     /// Marque (ou non) un client comme urgent. Le client sélectionné du
