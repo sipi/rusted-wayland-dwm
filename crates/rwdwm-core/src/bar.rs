@@ -531,6 +531,7 @@ mod tests {
                 SegmentKind::LayoutSymbol => BarClick::LayoutSymbol,
                 SegmentKind::Title => BarClick::Title,
                 SegmentKind::Status => BarClick::Status,
+                SegmentKind::Widget(i) => BarClick::Widget(i),
             };
             assert_eq!(click_at(&v, 1000, seg.x), expected);
             assert_eq!(click_at(&v, 1000, seg.x + seg.w - 1), expected);
