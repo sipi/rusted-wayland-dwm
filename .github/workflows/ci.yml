@@ -80,7 +80,13 @@ jobs:
           fi
 
       - name: Clippy (tous les cibles et features)
-        run: cargo clippy --workspace --all-targets --all-features
+        run: |
+          if ! cargo clippy --workspace --all-targets --all-features > /tmp/clippy.log 2>&1; then
+            echo "##[error] clippy a échoué."
+            echo "##[error] --- sortie clippy (erreurs) ---"
+            grep -nE "^error|^warning: unused|error\\[|-->" /tmp/clippy.log | tail -40 | sed 's/^/##[error] /'
+            exit 1
+          fi
 
       - name: Compilation release (backends par défaut)
         run: cargo build --release
