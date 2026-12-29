@@ -38,6 +38,9 @@ jobs:
         # (voir README).
         # wayland, egl, gl, x11 : backend winit et rendu GL (le README n'a
         # pas encore confirmé la liste minimale par une compilation réelle).
+        # libgl1-mesa-dev (et non libgl-dev, transitoire absent sur Noble).
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -45,7 +48,7 @@ jobs:
             libxkbcommon-dev libpixman-1-dev \
             libudev-dev libinput-dev libseat-dev libgbm-dev \
             libwayland-dev libwayland-egl-dev \
-            libegl-dev libgles2-mesa-dev libgl-dev \
+            libegl-dev libgles2-mesa-dev libgl1-mesa-dev \
             libx11-dev libxcb-dev libxcursor-dev libxi-dev libxkbcommon-x11-dev
 
       - name: Toolchain Rust
