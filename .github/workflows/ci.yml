@@ -1,0 +1,77 @@
+name: CI
+
+## Compilation et contrôles qualité de rwdwm.
+##
+## Le workspace est compilé en release avec les backends par défaut (udev,
+## winit, headless), puis :
+##   - les tests du noyau (rwdwm-core, aucune dépendance système),
+##   - les tests du compositeur réel en mode headless (clients Wayland),
+##   - une vérification de tous les backends via `cargo check --all-features`.
+##
+## Les bibliothèques de développement nécessaires sont listées dans le
+## README (compiler) et dans `tools/recette.sh`. La liste du README n'étant
+## pas encore confirmée par une compilation complète sur une machine réelle,
+## on installe l'ensemble complet (udev + winit + EGL/GL + X11/Wayland) pour
+## que la compilation par défaut réussisse.
+
+on:
+  push:
+    branches:
+      - main
+      - "arena/**"
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Compile et teste
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dépendances système
+        # build-essential + pkg-config : outils de compilation.
+        # xkbcommon, pixman, udev, input, seat, gbm : backends udev/headless
+        # (voir README).
+        # wayland, egl, gl, x11 : backend winit et rendu GL (le README n'a
+        # pas encore confirmé la liste minimale par une compilation réelle).
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config \
+            libxkbcommon-dev libpixman-1-dev \
+            libudev-dev libinput-dev libseat-dev libgbm-dev \
+            libwayland-dev libwayland-egl-dev \
+            libegl-dev libgles2-mesa-dev libgl-dev \
+            libx11-dev libxcb-dev libxcursor-dev libxi-dev libxkbcommon-x11-dev
+
+      - name: Toolchain Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+
+      - name: Vérification du formatage
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (tous les cibles et features)
+        run: cargo clippy --workspace --all-targets --all-features
+
+      - name: Compilation release (backends par défaut)
+        run: cargo build --release
+
+      - name: Tests du noyau (aucune dépendance système)
+        run: cargo test -p rwdwm-core
+
+      - name: Tests du compositeur (headless + clients Wayland)
+        run: cargo test -p rwdwm --no-default-features --features headless
+
+      - name: Vérification de tous les backends
+        run: cargo check --workspace --all-features
