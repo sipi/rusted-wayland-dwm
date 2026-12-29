@@ -92,7 +92,13 @@ jobs:
         run: cargo build --release
 
       - name: Tests du noyau (aucune dépendance système)
-        run: cargo test -p rwdwm-core
+        run: |
+          if ! cargo test -p rwdwm-core > /tmp/test.log 2>&1; then
+            echo "##[error] cargo test -p rwdwm-core a échoué."
+            echo "##[error] --- échecs des tests ---"
+            grep -nE "FAILED|panicked|assertion|---- |^failures:|^test .* FAILED" /tmp/test.log | tail -40 | sed 's/^/##[error] /'
+            exit 1
+          fi
 
       - name: Tests du compositeur (headless + clients Wayland)
         run: cargo test -p rwdwm --no-default-features --features headless
