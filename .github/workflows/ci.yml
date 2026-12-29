@@ -39,6 +39,8 @@ jobs:
         # Les librairies GL/EGL et X11 sont chargées dynamiquement à
         # l'exécution par Smithay : leurs paquets de développement ne sont
         # pas nécessaires pour la compilation.
+        # En cas d'échec, le journal apt est remonté en annotations ##[error]
+        # (les logs bruts ne sont pas récupérables de certains environnements).
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
@@ -47,7 +49,14 @@ jobs:
             build-essential pkg-config \
             libxkbcommon-dev libpixman-1-dev \
             libudev-dev libinput-dev libseat-dev libgbm-dev \
-            libwayland-dev
+            libwayland-dev > /tmp/apt.log 2>&1
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "##[error] apt-get install a échoué (exit $rc)."
+            echo "##[error] --- fin du journal apt ---"
+            tail -40 /tmp/apt.log | sed 's/^/##[error] /'
+            exit "$rc"
+          fi
 
       - name: Toolchain Rust
         uses: dtolnay/rust-toolchain@stable
