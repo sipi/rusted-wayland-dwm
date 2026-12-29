@@ -82,14 +82,12 @@ impl Widget {
 
     /// Le widget est-il interactif (clic déclenche une action) ?
     ///
-    /// Les widgets d'information (battement, heure, CPU, RAM) ne sont pas
-    /// cliquables ; les autres le sont. Le compositeur utilise cette
-    /// méthode pour décider de la cible d'un clic.
+    /// Les widgets d'information (battement, heure, CPU, RAM) et le systray
+    /// (zone d'affichage des icônes) ne sont pas cliquables ; les boutons
+    /// power, config et tool le sont. Le compositeur utilise cette méthode
+    /// pour décider du schéma de rendu et de la cible d'un clic.
     pub fn is_clickable(&self) -> bool {
-        matches!(
-            self.kind,
-            WidgetKind::Systray | WidgetKind::Power | WidgetKind::Config | WidgetKind::Tool
-        )
+        matches!(self.kind, WidgetKind::Power | WidgetKind::Config | WidgetKind::Tool)
     }
 }
 
@@ -99,7 +97,6 @@ mod tests {
 
     #[test]
     fn clickable_widgets() {
-        assert!(Widget::new(WidgetKind::Systray, WidgetValue::Systray(0)).is_clickable());
         assert!(Widget::new(WidgetKind::Power, WidgetValue::Power).is_clickable());
         assert!(Widget::new(WidgetKind::Config, WidgetValue::Config).is_clickable());
         assert!(Widget::new(WidgetKind::Tool, WidgetValue::Tool("x".into())).is_clickable());
@@ -111,6 +108,8 @@ mod tests {
         assert!(!Widget::new(WidgetKind::Time, WidgetValue::Time("12:00".into())).is_clickable());
         assert!(!Widget::new(WidgetKind::CpuUsage, WidgetValue::CpuUsage(10)).is_clickable());
         assert!(!Widget::new(WidgetKind::RamUsage, WidgetValue::RamUsage(10)).is_clickable());
+        // Le systray est une zone d'affichage, pas un bouton.
+        assert!(!Widget::new(WidgetKind::Systray, WidgetValue::Systray(3)).is_clickable());
     }
 
     #[test]

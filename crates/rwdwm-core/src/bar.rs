@@ -707,9 +707,11 @@ mod tests {
             widget(WidgetKind::Power, WidgetValue::Power),
         ];
         let w0 = widget_width(&v.widgets[0]);
+        // Le widget 0 occupe [1280 - widgets_width, 1280 - widgets_width + w0),
+        // le widget 1 commence à 1280 - widgets_width + w0.
         assert_eq!(click_at(&v, 1280, 1280 - widgets_width(&v.widgets)), BarClick::Widget(0));
-        assert_eq!(click_at(&v, 1280, 1280 - w0 - 1), BarClick::Widget(0));
-        assert_eq!(click_at(&v, 1280, 1280 - w0), BarClick::Widget(1));
+        assert_eq!(click_at(&v, 1280, 1280 - widgets_width(&v.widgets) + w0 - 1), BarClick::Widget(0));
+        assert_eq!(click_at(&v, 1280, 1280 - widgets_width(&v.widgets) + w0), BarClick::Widget(1));
         assert_eq!(click_at(&v, 1280, 1280 - 1), BarClick::Widget(1));
         // À gauche des widgets : le statut.
         assert_eq!(click_at(&v, 1280, 1280 - widgets_width(&v.widgets) - 1), BarClick::Status);
